@@ -14,6 +14,7 @@ import java.util.Set;
 public class QuestionResponseDto {
     private Long id;
     private String title;
+    private long answerCount;
     private String content;
     private String username;
     private Set<String> tags;

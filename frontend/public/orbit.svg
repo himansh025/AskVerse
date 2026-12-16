@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 190" fill="none">
+<defs>
+<radialGradient id="p" cx=".28" cy=".2" r=".82"><stop stop-color="#fff4d8"/><stop offset=".36" stop-color="#ffb898"/><stop offset=".75" stop-color="#e174b8"/><stop offset="1" stop-color="#844bd9"/></radialGradient>
+<path id="star" d="M0 -9 Q1 -1 8 0 Q1 1 0 9 Q-1 1 -8 0 Q-1 -1 0 -9" fill="#fff"/>
+</defs>
+<g transform="translate(237 94) rotate(-20)" stroke="white">
+<ellipse rx="209" ry="92" opacity=".18"/>
+<ellipse rx="166" ry="68" opacity=".28"/>
+<ellipse rx="108" ry="22" stroke-width="6" stroke="#cdcaff"/>
+<circle r="60" fill="url(#p)" stroke="none"/>
+<path d="M-108 0a108 22 0 0 0 216 0" stroke-width="6" stroke="#f9ddff"/>
+</g>
+<circle cx="84" cy="87" r="14" fill="url(#p)"/>
+<circle cx="381" cy="121" r="7" fill="#82efed"/>
+<use href="#star" x="148" y="40"/><use href="#star" x="329" y="147"/><use href="#star" x="389" y="46"/>
+<g fill="white"><circle cx="50" cy="144" r="2"/><circle cx="79" cy="43" r="2"/><circle cx="310" cy="32" r="3"/><circle cx="166" cy="163" r="2"/></g>
+</svg>

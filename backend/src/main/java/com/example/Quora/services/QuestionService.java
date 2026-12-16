@@ -92,6 +92,7 @@ public class QuestionService {
     public QuestionResponseDto mapToDto(Question q) {
         return QuestionResponseDto.builder()
                 .id(q.getId())
+                .answerCount(q.getAnswerCount())
                 .title(q.getTitle())
                 .content(q.getContent())
                 .username(

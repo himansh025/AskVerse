@@ -18,7 +18,7 @@ import Loader from './components/Loader.tsx';
 import ProtectedRoute from './features/auth/ProtectedRoute.tsx';
 
 export default function App() {
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(!!localStorage.getItem('token'));
   const { user } = useSelector((state: any) => state.auth);
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -34,7 +34,6 @@ export default function App() {
             });
             const userData = data.data || data;
             dispatch(login({ user: userData, token: userToken }));
-            navigate('/');
           } catch (err: any) {
             console.error('Failed to fetch user profile:', err);
             localStorage.removeItem("token")
@@ -57,7 +56,7 @@ export default function App() {
   return (
     <>
       <Navbar />
-      <div className="container mx-auto mt-10 px-4 py-8">
+      <div className="max-w-6xl mx-auto px-4 py-7">
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />

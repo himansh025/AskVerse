@@ -18,6 +18,11 @@ public class Question {
     @Column(nullable = false)
     private String title;
 
+    @org.hibernate.annotations.Formula("(select count(*) from answer a where a.question_id = id)")
+    @JsonIgnore
+    @EqualsAndHashCode.Exclude
+    private long answerCount;
+
     @Column(nullable = false)
     private String content;
 
