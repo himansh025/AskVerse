@@ -9,5 +9,10 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public interface AnswerRepository extends JpaRepository<Answer, Long> {
+    @org.springframework.data.jpa.repository.Query("""
+        select a from Answer a join a.question q
+        where q.id = :questionId
+        order by case when a.id = q.acceptedAnswerId then 0 else 1 end, a.id desc
+    """)
     Page<Answer> findByQuestionId(@Param("questionId") Long questionId, Pageable pageable);
 }

@@ -23,8 +23,16 @@ public class Question {
     @EqualsAndHashCode.Exclude
     private long answerCount;
 
-    @Column(nullable = false)
+    @Lob
+    @Column(nullable = false, columnDefinition = "LONGTEXT")
     private String content;
+
+    private Long acceptedAnswerId;
+
+    @ManyToMany
+    @JoinTable(name = "question_votes", joinColumns = @JoinColumn(name = "question_id"), inverseJoinColumns = @JoinColumn(name = "user_id"))
+    @JsonIgnore @ToString.Exclude @EqualsAndHashCode.Exclude
+    private Set<User> voters = new HashSet<>();
 
     @ManyToOne
     @JoinColumn(name = "user_id")

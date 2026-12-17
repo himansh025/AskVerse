@@ -1,6 +1,8 @@
 package com.example.Quora.controllers;
 
 import com.example.Quora.dtos.ApiResponse;
+import com.example.Quora.repository.UserRepository;
+import java.security.Principal;
 import com.example.Quora.dtos.CommentDto;
 import com.example.Quora.dtos.CommentResponseDto;
 import com.example.Quora.exceptions.ResourceNotFoundException;
@@ -17,6 +19,8 @@ import java.util.Optional;
 @RestController
 @RequestMapping("/api/v1/comments")
 public class CommentController {
+    @Autowired
+    private UserRepository authors;
 
     @Autowired
     private CommentService commentService;
@@ -49,7 +53,8 @@ public class CommentController {
     }
 
     @PostMapping
-    public ResponseEntity<ApiResponse<CommentResponseDto>> createComment(@RequestBody CommentDto commentDTO) {
+    public ResponseEntity<ApiResponse<CommentResponseDto>> createComment(@RequestBody CommentDto commentDTO, Principal principal) {
+        commentDTO.setUserId(authors.findUserByEmail(principal.getName()).orElseThrow().getId());
         CommentResponseDto createdComment = commentService.createComment(commentDTO);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Comment created successfully", createdComment));

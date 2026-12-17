@@ -66,4 +66,9 @@ public class User {
     @EqualsAndHashCode.Exclude
     private Set<Tag> followedTags = new HashSet<>();
 
+    @ManyToMany
+    @JoinTable(name = "user_follows", joinColumns = @JoinColumn(name = "user_id"), inverseJoinColumns = @JoinColumn(name = "followed_id"))
+    @JsonIgnore @ToString.Exclude @EqualsAndHashCode.Exclude
+    private Set<User> following = new HashSet<>();
+
 }

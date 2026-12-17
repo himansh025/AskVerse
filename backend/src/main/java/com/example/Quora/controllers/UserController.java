@@ -60,7 +60,16 @@ public class UserController {
 
     @PostMapping("/signup")
     public ResponseEntity<ApiResponse<UserResponseDto>> createUser(@RequestBody UserDto userDTO) {
-        User createdUser = userService.createUser(userDTO);
+        if (java.util.stream.Stream.of(userDTO.getName(), userDTO.getUsername(), userDTO.getEmail(), userDTO.getPassword())
+                .anyMatch(value -> value == null || value.isBlank()) || userDTO.getPassword().length() < 8) {
+            return ResponseEntity.badRequest().body(ApiResponse.error("Invalid registration details"));
+        }
+        User createdUser;
+        try {
+            createdUser = userService.createUser(userDTO);
+        } catch (org.springframework.dao.DataIntegrityViolationException duplicate) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.error("Email or username in use"));
+        }
         UserResponseDto userResponse = userService.mapToUserResponseDto(createdUser);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("User registered successfully", userResponse));
@@ -89,16 +98,15 @@ public class UserController {
             } else {
                 throw new UsernameNotFoundException("Authentication failed");
             }
-        } catch (Exception e) {
+        } catch (org.springframework.security.authentication.BadCredentialsException | UsernameNotFoundException e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(ApiResponse.error("Invalid credentials", e.getMessage()));
+                    .body(ApiResponse.error("Invalid credentials"));
         }
     }
 
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserResponseDto>> getUserData(Authentication authentication) {
         String email = authentication.getName();
-        System.out.println("email" + email);
         UserResponseDto user = userService.getUserByEmail(email)
                 .map(userService::mapToUserResponseDto)
                 .orElse(null);
@@ -108,22 +116,29 @@ public class UserController {
         throw new ResourceNotFoundException("User not found");
     }
 
+    private boolean owns(Authentication auth, Long id) {
+        return userService.getUserByEmail(auth.getName()).map(u -> u.getId().equals(id)).orElse(false);
+    }
+
     @DeleteMapping("/{id}")
-    public ResponseEntity<ApiResponse<Void>> deleteUser(@PathVariable("id") Long id) {
+    public ResponseEntity<ApiResponse<Void>> deleteUser(@PathVariable("id") Long id, Authentication auth) {
+        if (!owns(auth, id)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         userService.deleteUser(id);
         return ResponseEntity.ok(ApiResponse.success("User deleted successfully", null));
     }
 
     @PostMapping("/{userId}/followTag/{tagId}")
     public ResponseEntity<ApiResponse<Void>> followTag(@PathVariable("userId") Long userId,
-            @PathVariable("tagId") Long tagId) {
+            @PathVariable("tagId") Long tagId, Authentication auth) {
+        if (!owns(auth, userId)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         userService.followTag(userId, tagId);
         return ResponseEntity.ok(ApiResponse.success("Tag followed successfully", null));
     }
 
     @DeleteMapping("/{userId}/unfollowTag/{tagId}")
     public ResponseEntity<ApiResponse<Void>> unfollowTag(@PathVariable("userId") Long userId,
-            @PathVariable("tagId") Long tagId) {
+            @PathVariable("tagId") Long tagId, Authentication auth) {
+        if (!owns(auth, userId)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         userService.unfollowTag(userId, tagId);
         return ResponseEntity.ok(ApiResponse.success("Tag unfollowed successfully", null));
     }
@@ -144,7 +159,8 @@ public class UserController {
     @PutMapping("/profile/{userId}")
     public ResponseEntity<ApiResponse<UserResponseDto>> updateProfile(
             @PathVariable("userId") Long userId,
-            @RequestBody UserProfileDto profileDto) {
+            @RequestBody UserProfileDto profileDto, Authentication auth) {
+        if (!owns(auth, userId)) return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         User updatedUser = userService.updateUserProfile(userId, profileDto);
         UserResponseDto userResponse = userService.mapToUserResponseDto(updatedUser);
         return ResponseEntity.ok(ApiResponse.success("Profile updated successfully", userResponse));

@@ -1,61 +1,38 @@
 import { useEffect, useState } from "react";
-import { useSelector } from "react-redux";
-import { Link } from "react-router-dom";
-import {
-  Bookmark,
-  Search,
-  Hash,
-  MessageCircle,
-  ArrowUpRight,
-  PenLine,
-  X,
-  Flame,
-} from "lucide-react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ArrowRight, Flame, MessageCircle, Search } from "lucide-react";
 import api from "../config/api";
-
-type Question = {
-  id: number;
-  title: string;
-  content: string;
-  username: string;
-  tags: string[];
-  answerCount?: number;
-};
+import { useApp, type Question } from "../community";
+import { Save, Share, Vote } from "../components/Actions";
+import { Topic } from "./TagsPage";
 const size = 20;
-const tabs = ["Latest", "Most discussed", "Unanswered", "Saved"] as const;
-
-export default function FeedPage() {
-  const id = useSelector(
-    (state: { auth: { user?: { id: number } } }) => state.auth.user?.id,
+export default function Feed({ library = false }: { library?: boolean }) {
+  const { user, saved, save, tags, followed, activity } = useApp();
+  const id = user?.id,
+    tag = useParams().id,
+    landing = !id && !library && !tag;
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(params.get("q") || "");
+  const [topic, setTopic] = useState("");
+  const [collection, choose] = useState("");
+  const [tab, setTab] = useState(
+    landing ? "Most discussed" : id && !tag && !library ? "For you" : "Latest",
   );
-  return <Feed key={id ?? "guest"} id={id} />;
-}
-
-function Feed({ id }: { id?: number }) {
-  const key = "askverse:saved:" + (id ?? "guest");
-  const [saved, setSaved] = useState<Question[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(key) || "[]");
-    } catch {
-      return [];
-    }
-  });
-  const [notice, setNotice] = useState("");
   const [items, setItems] = useState<Question[]>([]);
   const [page, setPage] = useState(0);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState(false);
   const [more, setMore] = useState(false);
-  const [tab, setTab] = useState<(typeof tabs)[number]>("Latest");
-  const [search, setSearch] = useState("");
-  const [topic, setTopic] = useState("");
-
   useEffect(() => {
     const controller = new AbortController();
     setBusy(true);
     setError(false);
-    const path = id ? "feed/" + id : "questions/all";
+    const path = tag
+      ? "questions/tag/" + tag
+      : id
+        ? "feed/" + id
+        : "questions/all";
     api
       .get("/api/v1/" + path, {
         params: { page, size },
@@ -79,24 +56,10 @@ function Feed({ id }: { id?: number }) {
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [id, page, retry]);
+  }, [id, page, retry, tag]);
 
-  function toggle(q: Question) {
-    const next = saved.some((s) => s.id === q.id)
-      ? saved.filter((s) => s.id !== q.id)
-      : [q, ...saved];
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-      setSaved(next);
-      setNotice("");
-    } catch {
-      setNotice("Unable to save changes. Check browser storage.");
-    }
-  }
-
-  const library = tab === "Saved";
   const source = library
-    ? saved.map((s) => items.find((q) => q.id === s.id) ?? s)
+    ? saved.map((s) => ({ ...s, ...items.find((q) => q.id === s.id) }))
     : items;
   const counts = new Map<string, number>();
   for (const q of source)
@@ -105,6 +68,7 @@ function Feed({ id }: { id?: number }) {
   const query = search.trim().toLowerCase();
   const visible = source.filter(
     (q) =>
+      (!collection || q.collection === collection) &&
       (!topic || q.tags?.includes(topic)) &&
       (tab !== "Unanswered" || q.answerCount === 0) &&
       [q.title, q.content, q.username, ...(q.tags ?? [])].some((v) =>
@@ -113,214 +77,263 @@ function Feed({ id }: { id?: number }) {
   );
   if (tab === "Most discussed")
     visible.sort((a, b) => (b.answerCount ?? 0) - (a.answerCount ?? 0));
-  function filterTopic(t: string) {
-    setTopic(topic === t ? "" : t);
-    window.scrollTo(0, 0);
-  }
-
+  const score = (q: Question) =>
+    Number(activity.data.following.includes(q.authorId)) +
+    Number(followed.data.some((t) => q.tags?.includes(t.name)));
+  if (tab === "For you") visible.sort((a, b) => score(b) - score(a));
+  const authors = [
+    ...new Map(
+      items
+        .filter((q) => q.authorId && q.authorId !== id)
+        .map((q) => [q.authorId, q.username]),
+    ).entries(),
+  ].slice(0, 4);
+  const collections = [
+    ...new Set(saved.flatMap((q) => (q.collection ? [q.collection] : []))),
+  ];
+  const searchBox = (
+    <form
+      className="field"
+      onSubmit={(e) => {
+        e.preventDefault();
+        document.getElementById("results")?.scrollIntoView();
+      }}
+    >
+      <Search />
+      <input
+        type="search"
+        aria-label="Search loaded questions"
+        placeholder={
+          library ? "Search within saved" : "What are you curious about?"
+        }
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      <button aria-label="Show results" className="av-primary">
+        <ArrowRight />
+      </button>
+    </form>
+  );
   return (
-    <main className="av-feed">
-      <section className="relative overflow-hidden rounded-3xl bg-linear-to-r from-[#201a51] via-[#393090] to-[#6850e5] text-white px-6 sm:px-10 py-8">
-        <img
-          src="/orbit.svg"
-          alt=""
-          className="absolute right-0 top-0 h-full hidden md:block"
-        />
-        <div className="relative">
-          <h1 className="text-3xl sm:text-4xl tracking-tight font-bold">
-            Explore questions
-          </h1>
-          <label className="mt-5 flex gap-3 items-center bg-white text-slate-500 px-4 rounded-xl max-w-lg shadow-lg">
-            <Search size={20} />
-            <input
-              type="search"
-              aria-label="Search loaded questions"
-              placeholder="Search questions, topics or people"
-              className="w-full min-w-0 py-3.5 text-sm text-slate-900 outline-indigo-500"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-        </div>
-      </section>
-      <div className="grid lg:grid-cols-[1fr_18rem] gap-6 mt-6">
-        <div className="min-w-0 space-y-4">
-          <div className="flex flex-wrap gap-1 text-sm font-semibold text-slate-600">
-            {tabs.map((t) => (
-              <button
-                key={t}
-                aria-pressed={tab === t}
-                onClick={() => {
-                  setTab(t);
-                  setTopic("");
-                }}
-                className="rounded-xl px-3 py-2.5"
-              >
-                {t}
-                {t === "Saved" && " (" + saved.length + ")"}
-              </button>
-            ))}
+    <>
+      {landing && (
+        <section className="hero art">
+          <div className="wrap">
+            <h1>
+              Ask anything.
+              <br />
+              Discover <em>more.</em>
+            </h1>
+            <p>Get answers from people who share your curiosity.</p>
+            {searchBox}
           </div>
-          <div
-            className="flex gap-3 items-center text-sm text-slate-500"
-            aria-live="polite"
-          >
-            {topic && (
-              <button
-                className="flex items-center gap-1 text-indigo-700"
-                onClick={() => setTopic("")}
-              >
-                #{topic}
-                <X size={15} />
+        </section>
+      )}
+      <main className={user ? "" : "wrap public"}>
+        {landing && tags.data.length > 0 && (
+          <>
+            <div className="row spread">
+              <h2>Explore topics</h2>
+              <Link className="accent" to="/tags">
+                All topics →
+              </Link>
+            </div>
+            <div className="tiles">
+              {tags.data.slice(0, 6).map((t, i) => (
+                <Topic key={t.id} tag={t} index={i} compact />
+              ))}
+            </div>
+          </>
+        )}
+        {library ? (
+          <>
+            <h1>Saved questions</h1>
+            {searchBox}
+            <div className="tabs">
+              <button aria-pressed={!collection} onClick={() => choose("")}>
+                All saved
               </button>
-            )}
-            {visible.length} of {source.length}{" "}
-            {library ? "saved on this browser" : "loaded questions"}
-          </div>
-          {notice && <p role="alert">{notice}</p>}
-          {visible.map((q) => {
-            const marked = saved.some((s) => s.id === q.id);
-            const url = "/question/" + q.id;
-            return (
-              <article
-                key={q.id}
-                className="av-panel p-5 sm:p-6 hover:border-indigo-300 transition-colors"
-              >
-                <div className="flex items-center gap-3 text-sm font-semibold">
-                  <span
-                    className={
-                      "rounded-full grid place-items-center size-9 shrink-0 " +
-                      [
-                        "bg-teal-100 text-teal-800",
-                        "bg-violet-100 text-violet-800",
-                        "bg-orange-100 text-orange-800",
-                      ][q.id % 3]
-                    }
-                  >
-                    {q.username?.[0]?.toUpperCase() || "?"}
-                  </span>
-                  {q.username || "Anonymous"}
-                  <button
-                    className="ml-auto p-2 rounded-lg text-slate-500"
-                    aria-label={"Save " + q.title}
-                    aria-pressed={marked}
-                    onClick={() => toggle(q)}
-                  >
-                    <Bookmark
-                      size={19}
-                      fill={marked ? "currentColor" : "none"}
-                    />
-                  </button>
-                </div>
-                <Link to={url} className="block mt-3 hover:text-indigo-700">
-                  <h2 className="font-bold tracking-tight text-xl sm:text-2xl">
-                    {q.title}
-                  </h2>
-                  <p className="mt-2 text-slate-600 leading-relaxed line-clamp-2">
-                    {q.content}
-                  </p>
-                </Link>
-                <div className="flex flex-wrap gap-2 my-4">
-                  {q.tags?.map((t) => (
-                    <button
-                      key={t}
-                      className="rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1.5"
-                      onClick={() => filterTopic(t)}
-                    >
-                      #{t}
-                    </button>
-                  ))}
-                </div>
-                <Link
-                  to={url}
-                  className="flex items-center gap-2 border-t border-slate-100 pt-4 text-sm font-semibold text-slate-600"
-                >
-                  <MessageCircle size={17} />
-                  {q.answerCount ?? ""}{" "}
-                  {q.answerCount === 1 ? "answer" : "answers"}
-                  <span className="ml-auto flex items-center gap-1 text-indigo-700">
-                    {q.answerCount === 0
-                      ? "Write an answer"
-                      : "Join discussion"}
-                    <ArrowUpRight size={17} />
-                  </span>
-                </Link>
-              </article>
-            );
-          })}
-          {!visible.length && (library || (!busy && !error)) && (
-            <div className="av-panel p-8 text-center">
-              {library && !saved.length
-                ? "Bookmark a question to read it later here."
-                : "No matching questions in this list."}
-              {(search || topic) && (
+              {collections.map((c) => (
                 <button
-                  className="block mx-auto mt-3 text-indigo-700"
-                  onClick={() => {
-                    setTopic("");
-                    setSearch("");
-                  }}
+                  key={c}
+                  aria-pressed={collection === c}
+                  onClick={() => choose(c)}
                 >
-                  Clear filters
+                  {c}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : tag ? (
+          <h1>
+            # {tags.data.find((t) => String(t.id) === tag)?.name || "Topic"}
+          </h1>
+        ) : null}
+        <div className={id && !library ? "columns" : ""}>
+          <section className="stack min-w-0" id="results">
+            {id && !tag && !library && (
+              <div className="banner art">
+                <h2>Welcome back, {user.name}</h2>
+                <p>What are you curious about today?</p>
+              </div>
+            )}
+            {landing && (
+              <h2 className="row">
+                <Flame color="#ef6415" />
+                {search
+                  ? "Search results"
+                  : tab === "Most discussed"
+                    ? "Most discussed"
+                    : "Questions"}
+              </h2>
+            )}
+            {!landing && !library && searchBox}
+            {!library && (
+              <div className="tabs">
+                {[
+                  ...(id && !tag ? ["For you"] : []),
+                  "Latest",
+                  "Most discussed",
+                  "Unanswered",
+                ].map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={t === tab}
+                    onClick={() => setTab(t)}
+                  >
+                    {t}
+                  </button>
+                ))}
+                <Link to="/saved">Saved ({saved.length})</Link>
+              </div>
+            )}
+            <small>
+              {visible.length} of {source.length}{" "}
+              {library ? "saved in this browser" : "loaded questions"}{" "}
+              {topic && (
+                <button className="chip" onClick={() => setTopic("")}>
+                  {topic} ×
                 </button>
               )}
+            </small>
+            <div className={landing ? "gridcards" : "stack"}>
+              {visible.map((q) => (
+                <article key={q.id} className="panel stack">
+                  <div className="row">
+                    <span className="avatar">{q.username?.[0] || "?"}</span>
+                    <b>{q.username || "Anonymous"}</b>
+                    <Save q={q} />
+                  </div>
+                  <Link to={"/question/" + q.id}>
+                    <h2>{q.title}</h2>
+                    <p className="line-clamp-2 mt-2">
+                      {q.content.replace(/[*_`#>]/g, "")}
+                    </p>
+                  </Link>
+                  <div className="row flex-wrap">
+                    {q.tags?.map((t) => (
+                      <button
+                        className="chip"
+                        key={t}
+                        onClick={() => setTopic(t)}
+                      >
+                        # {t}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="row border-t border-slate-100 pt-3 mt-auto">
+                    <Vote kind="questions" count={q.voteCount} id={q.id} />
+                    <Link className="row" to={"/question/" + q.id}>
+                      <MessageCircle />
+                      {q.answerCount}{" "}
+                      {q.answerCount === 1 ? "answer" : "answers"}
+                    </Link>
+                    <Share id={q.id} />
+                  </div>
+                  {library && (
+                    <button
+                      className="accent text-left"
+                      onClick={() => {
+                        const c = prompt(
+                          "Collection name (leave blank to remove)",
+                          q.collection || "",
+                        );
+                        if (c !== null) {
+                          save(
+                            saved.map((s) =>
+                              s.id === q.id
+                                ? { ...s, collection: c.trim() }
+                                : s,
+                            ),
+                          );
+                          choose("");
+                        }
+                      }}
+                    >
+                      {q.collection
+                        ? "Move from " + q.collection
+                        : "+ Add to collection"}
+                    </button>
+                  )}
+                </article>
+              ))}
             </div>
-          )}
-          {!library && (
-            <div className="text-center py-3 font-semibold text-indigo-700">
-              {busy ? (
+            {!visible.length && (library || (!busy && !error)) && (
+              <p className="panel">
+                {library && !saved.length
+                  ? "Bookmark a question to read it later."
+                  : "No matches in this list."}
+              </p>
+            )}
+            {!library &&
+              (busy ? (
                 <p role="status">Loading questions…</p>
               ) : error ? (
-                <button onClick={() => setRetry(retry + 1)}>
+                <button role="alert" onClick={() => setRetry(retry + 1)}>
                   Couldn’t load questions. Retry
                 </button>
               ) : (
                 more && (
-                  <button onClick={() => setPage(page + 1)}>
+                  <button className="accent" onClick={() => setPage(page + 1)}>
                     Load more questions
                   </button>
                 )
+              ))}
+          </section>
+          {id && !library && (
+            <aside className="stack">
+              <section className="panel stack">
+                <h2>Popular topics</h2>
+                {topics.map(([t, n], i) => (
+                  <button
+                    className="row text-left"
+                    key={t}
+                    onClick={() => setTopic(t)}
+                  >
+                    <span className="avatar">{i + 1}</span>
+                    {t}
+                    <small className="ml-auto">{n}</small>
+                  </button>
+                ))}
+                <Link to="/tags" className="accent">
+                  Explore topics →
+                </Link>
+              </section>
+              {!!authors.length && (
+                <section className="panel stack">
+                  <h2>Community members</h2>
+                  {authors.map(([author, name]) => (
+                    <div className="row spread" key={author}>
+                      {name}
+                      <Vote kind="following" id={author} />
+                    </div>
+                  ))}
+                </section>
               )}
-            </div>
+            </aside>
           )}
         </div>
-        <aside className="space-y-5">
-          <Link
-            to="/ask"
-            className="av-panel flex items-center gap-3 p-5 text-indigo-700 font-semibold hover:border-indigo-400"
-          >
-            <PenLine size={20} />
-            Ask a question
-            <ArrowUpRight className="ml-auto" size={18} />
-          </Link>
-          {topics.length > 0 && (
-            <section className="av-panel p-5">
-              <h2 className="flex items-center gap-2 font-bold mb-4">
-                <Flame className="text-orange-500" size={21} />
-                Top topics
-              </h2>
-              {topics.map(([t, n]) => (
-                <button
-                  key={t}
-                  onClick={() => filterTopic(t)}
-                  aria-pressed={topic === t}
-                  className="flex w-full items-center rounded-lg gap-2 p-2 text-sm text-slate-600 font-medium"
-                >
-                  <Hash size={16} className="text-indigo-500" />
-                  <span className="truncate">{t}</span>
-                  <span className="ml-auto">{n}</span>
-                </button>
-              ))}
-              <Link
-                className="block mt-3 pt-4 border-t border-slate-100 text-indigo-700 text-sm font-semibold"
-                to="/tags"
-              >
-                Explore all topics →
-              </Link>
-            </section>
-          )}
-        </aside>
-      </div>
-    </main>
+      </main>
+    </>
   );
 }
