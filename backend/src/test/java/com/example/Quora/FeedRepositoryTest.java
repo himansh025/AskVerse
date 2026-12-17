@@ -1,6 +1,8 @@
 package com.example.Quora;
 
 import com.example.Quora.models.Answer;
+import com.example.Quora.controllers.CommunityController;
+import com.example.Quora.repository.UserRepository;
 import com.example.Quora.models.Question;
 import com.example.Quora.models.User;
 import com.example.Quora.repository.QuestionRepository;
@@ -26,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FeedRepositoryTest {
     @Autowired TestEntityManager db;
     @Autowired QuestionRepository questions;
+    @Autowired UserRepository users;
 
     @Test
     void bothFeedsReturnNewestFirstWithCountsForEachQuestion() {
@@ -44,7 +47,18 @@ class FeedRepositoryTest {
             answer.setQuestion(first);
             db.persist(answer);
         }
+        CommunityController api = new CommunityController(db.getEntityManager(), users);
+        java.security.Principal lee = author::getEmail;
+        Long answerId = db.getEntityManager().createQuery("select min(a.id) from Answer a", Long.class).getSingleResult();
+        assertThat(api.setVote(lee, "questions", first.getId(), true).getBody()).isEqualTo(1);
+        assertThat(api.setVote(lee, "questions", first.getId(), true).getBody()).isEqualTo(1);
+        assertThat(api.setVote(lee, "answers", answerId, true).getBody()).isEqualTo(1);
+        assertThat(api.accept(() -> "other@example.org", first.getId(), answerId, true).getStatusCode().value()).isEqualTo(403);
+        assertThat(api.accept(lee, second.getId(), answerId, true).getStatusCode().value()).isEqualTo(400);
+        assertThat(api.accept(lee, first.getId(), answerId, true).getStatusCode().value()).isEqualTo(204);
         db.flush();
+        db.clear();
+        assertThat(questions.findById(first.getId()).orElseThrow().getAcceptedAnswerId()).isEqualTo(answerId);
         db.clear();
         assertThat(questions.findAllWithUserAndTags(PageRequest.of(0, 2)).getContent())
                 .extracting(Question::getAnswerCount).containsExactly(0L, 2L);

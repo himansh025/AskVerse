@@ -124,11 +124,3 @@ body {
 .av-primary {
   @apply inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white py-2.5 px-3 sm:px-5 rounded-xl text-sm font-semibold;
 }
-.av-panel {
-  @apply bg-white rounded-2xl border border-slate-200 shadow-sm;
-}
-.av-feed button {cursor:pointer}
-.av-feed button:disabled {cursor:wait}
-.av-feed button:hover {color:#4933d8}
-.av-feed button[aria-pressed=true] {background:#edeaff;color:#4933d8}
-.av-feed article {overflow-wrap:anywhere}

@@ -1,6 +1,8 @@
 package com.example.Quora.controllers;
 
 import com.example.Quora.dtos.ApiResponse;
+import com.example.Quora.repository.UserRepository;
+import java.security.Principal;
 import com.example.Quora.dtos.AnswerDto;
 import com.example.Quora.dtos.AnswerResponseDto;
 import com.example.Quora.exceptions.ResourceNotFoundException;
@@ -17,6 +19,8 @@ import java.util.Optional;
 @RestController
 @RequestMapping("/api/v1/answers")
 public class AnswerController {
+    @Autowired
+    private UserRepository authors;
 
     @Autowired
     private AnswerService answerService;
@@ -40,7 +44,8 @@ public class AnswerController {
     }
 
     @PostMapping
-    public ResponseEntity<ApiResponse<AnswerResponseDto>> createAnswer(@RequestBody AnswerDto answerDTO) {
+    public ResponseEntity<ApiResponse<AnswerResponseDto>> createAnswer(@RequestBody AnswerDto answerDTO, Principal principal) {
+        answerDTO.setUserId(authors.findUserByEmail(principal.getName()).orElseThrow().getId());
         AnswerResponseDto createdAnswer = answerService.createAnswer(answerDTO);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success("Answer created successfully", createdAnswer));

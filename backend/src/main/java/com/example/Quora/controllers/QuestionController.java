@@ -1,6 +1,8 @@
 package com.example.Quora.controllers;
 
 import com.example.Quora.dtos.ApiResponse;
+import com.example.Quora.repository.UserRepository;
+import java.security.Principal;
 import com.example.Quora.dtos.QuestionDto;
 import com.example.Quora.dtos.QuestionResponseDto;
 import com.example.Quora.services.QuestionService;
@@ -13,10 +15,11 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/questions")
 public class QuestionController {
-
+        private final UserRepository authors;
         private final QuestionService questionService;
 
-        public QuestionController(QuestionService questionService) {
+        public QuestionController(QuestionService questionService, UserRepository authors) {
+                this.authors = authors;
                 this.questionService = questionService;
         }
 
@@ -55,7 +58,8 @@ public class QuestionController {
 
         @PostMapping
         public ResponseEntity<ApiResponse<QuestionResponseDto>> createQuestion(
-                        @RequestBody QuestionDto dto) {
+                        @RequestBody QuestionDto dto, Principal principal) {
+                dto.setUserId(authors.findUserByEmail(principal.getName()).orElseThrow().getId());
 
                 return ResponseEntity.status(HttpStatus.CREATED)
                                 .body(ApiResponse.success(

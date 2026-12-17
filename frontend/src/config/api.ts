@@ -1,45 +1,40 @@
-import axios, { AxiosError, type AxiosInstance, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
+import axios from "axios";
 
-const apiUrl:string = import.meta.env.VITE_API_URL;
-
-// const apiUrl:string = "http://localhost:8080"
-
-const axiosInstance:AxiosInstance = axios.create({
-  baseURL: `${apiUrl}`,
-  headers: {
-    "Content-Type": "application/json",
-  },
-  timeout: 30000,
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || "",
+  timeout: 65000,
 });
-
-// Request interceptor
-axiosInstance.interceptors.request.use(
-  (config:InternalAxiosRequestConfig):InternalAxiosRequestConfig => {
-    const token = localStorage.getItem("token");
-    if (token && config.headers) {
-      config.headers["Authorization"] = `Bearer ${token}`;
-    }
-
-    return config;
-  },
-  (error:AxiosError):Promise<AxiosError> => {
-    return Promise.reject(error);
+api.interceptors.request.use((config) => {
+  const token = localStorage.getItem("token");
+  if (
+    token &&
+    !config.headers.Authorization &&
+    !/\/users\/sign(in|up)$/.test(config.url || "")
+  )
+    config.headers.Authorization = "Bearer " + token;
+  return config;
+});
+export function feedback(error: unknown) {
+  if (!axios.isAxiosError(error))
+    return "Unexpected response. Please try again.";
+  if (error.code === "ECONNABORTED")
+    return "Request timed out. Please try again.";
+  if (!error.response)
+    return "Unable to connect. Check your connection and try again.";
+  switch (error.response.status) {
+    case 401:
+    case 403:
+      return error.config?.url?.endsWith("/signin")
+        ? "Incorrect email or password. Please try again."
+        : "Your session may have expired. Please log in again.";
+    case 409:
+      return "That email or username is already in use.";
+    case 400:
+      return "Check your entries and try again.";
+    case 429:
+      return "Too many attempts. Wait a moment before trying again.";
+    default:
+      return "The server could not complete your request. Please try again.";
   }
-);
-
-// Response interceptor
-axiosInstance.interceptors.response.use(
-  (response:AxiosResponse):AxiosResponse => {
-    return response;
-  },
-  (error:AxiosError):Promise<AxiosError> => {
-    console.error("Response Error:", error);
-
-    if (error.response && error.response.status === 401) {
-      console.log("Unauthorized, redirecting to login...");
-    }
-    return Promise.reject(error);
-  }
-);
-
-export default axiosInstance;
+}
+export default api;

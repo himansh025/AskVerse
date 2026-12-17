@@ -1,332 +1,284 @@
-import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { MessageCircle, ThumbsUp, Send, ChevronDown, ChevronUp } from 'lucide-react';
-import axiosInstance from '../config/api.ts';
-import Loader from '../components/Loader.tsx';
-import { useSelector } from 'react-redux';
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useApp, useData, type Question, type Answer } from "../community";
+import api, { feedback } from "../config/api";
+import Text from "../components/Markdown";
+import { Vote, Save, Share } from "../components/Actions";
 
-interface User {
-    id: number;
-    name: string;
-    username: string;
-    email: string;
-}
-
-interface Answer {
-    id: number;
-    content: string;
-    questionId: number;
-    user: User;
-    commentCount: number;
-    likeCount: number;
-}
-
-interface Comment {
-    id: number;
-    content: string;
-    answerId: number;
-    parentCommentId: number | null;
-    user: User;
-    replyCount: number;
-    likeCount: number;
-}
-
-interface Question {
-    id: number;
-    title: string;
-    content: string;
-    user: string;
-    tags: string[];
-}
-
-export default function QuestionDetailsPage() {
-    const { id } = useParams<{ id: string }>();
-    const navigate = useNavigate();
-    const { user } = useSelector((state: any) => state.auth);
-
-    const [question, setQuestion] = useState<Question | null>(null);
-    const [answers, setAnswers] = useState<Answer[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [newAnswer, setNewAnswer] = useState('');
-    const [submittingAnswer, setSubmittingAnswer] = useState(false);
-
-    // Track which answers have comments expanded
-    const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set());
-    // Track comments for each answer
-    const [answerComments, setAnswerComments] = useState<Record<number, Comment[]>>({});
-    // Track new comment input for each answer
-    const [newComments, setNewComments] = useState<Record<number, string>>({});
-    // Track submitting state for comments
-    const [submittingComments, setSubmittingComments] = useState<Set<number>>(new Set());
-
-    useEffect(() => {
-        fetchQuestionAndAnswers();
-    }, [id]);
-
-    const fetchQuestionAndAnswers = async () => {
-        if (!id) return;
-        setLoading(true);
-        try {
-            const [questionRes, answersRes] = await Promise.all([
-                axiosInstance.get(`/api/v1/questions/${id}`),
-                axiosInstance.get(`/api/v1/answers/question/${id}`)
-            ]);
-
-            const questionData = questionRes.data.data || questionRes.data;
-            const answersData = answersRes.data.data || answersRes.data;
-
-            setQuestion(questionData);
-            setAnswers(answersData);
-        } catch (error: any) {
-            console.error('Error fetching question:', error);
-            navigate('/');
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleSubmitAnswer = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!newAnswer.trim() || !user?.id) return;
-
-        setSubmittingAnswer(true);
-        try {
-            const response = await axiosInstance.post('/api/v1/answers', {
-                content: newAnswer,
-                questionId: Number(id),
-                userId: user.id
-            });
-
-            const createdAnswer = response.data.data || response.data;
-            setAnswers(prev => [createdAnswer, ...prev]);
-            setNewAnswer('');
-        } catch (error) {
-            console.error('Error submitting answer:', error);
-            alert('Failed to submit answer. Please try again.');
-        } finally {
-            setSubmittingAnswer(false);
-        }
-    };
-
-    const toggleComments = async (answerId: number) => {
-        const isExpanded = expandedComments.has(answerId);
-
-        if (isExpanded) {
-            setExpandedComments(prev => {
-                const newSet = new Set(prev);
-                newSet.delete(answerId);
-                return newSet;
-            });
-        } else {
-            // Fetch comments if not already loaded
-            if (!answerComments[answerId]) {
-                try {
-                    const response = await axiosInstance.get(`/api/v1/comments/answer/${answerId}`);
-                    const comments = response.data.data || response.data;
-                    setAnswerComments(prev => ({ ...prev, [answerId]: comments }));
-                } catch (error) {
-                    console.error('Error fetching comments:', error);
-                }
-            }
-
-            setExpandedComments(prev => new Set(prev).add(answerId));
-        }
-    };
-
-    const handleSubmitComment = async (answerId: number) => {
-        const commentText = newComments[answerId];
-        if (!commentText?.trim() || !user?.id) return;
-
-        setSubmittingComments(prev => new Set(prev).add(answerId));
-        try {
-            const response = await axiosInstance.post('/api/v1/comments', {
-                content: commentText,
-                answerId: answerId,
-                userId: user.id
-            });
-
-            const createdComment = response.data.data || response.data;
-            setAnswerComments(prev => ({
-                ...prev,
-                [answerId]: [...(prev[answerId] || []), createdComment]
-            }));
-            setNewComments(prev => ({ ...prev, [answerId]: '' }));
-
-            // Update comment count
-            setAnswers(prev => prev.map(ans =>
-                ans.id === answerId ? { ...ans, commentCount: ans.commentCount + 1 } : ans
-            ));
-        } catch (error) {
-            console.error('Error submitting comment:', error);
-            alert('Failed to submit comment. Please try again.');
-        } finally {
-            setSubmittingComments(prev => {
-                const newSet = new Set(prev);
-                newSet.delete(answerId);
-                return newSet;
-            });
-        }
-    };
-
-    if (loading) {
-        return (
-            <div className="flex justify-center items-center min-h-[60vh]">
-                <Loader />
-            </div>
-        );
-    }
-
-    if (!question) {
-        return (
-            <div className="text-center py-20">
-                <h2 className="text-2xl font-bold text-gray-800">Question not found</h2>
-            </div>
-        );
-    }
-
+function Compose({
+  questionId,
+  answerId,
+  parentCommentId,
+  done,
+}: {
+  questionId?: number;
+  answerId?: number;
+  parentCommentId?: number;
+  done: () => void;
+}) {
+  const { user } = useApp();
+  const [content, set] = useState(""),
+    [busy, wait] = useState(false),
+    [error, fail] = useState("");
+  const name = questionId ? "answer" : "comment";
+  if (!user)
     return (
-        <div className="max-w-5xl mx-auto">
-            {/* Question Card */}
-            <div className="bg-white rounded-2xl shadow-lg p-8 mb-8">
-                <h1 className="text-4xl font-bold text-gray-900 mb-4">{question.title}</h1>
-                <div className="prose max-w-none mb-6">
-                    <p className="text-gray-700 text-lg leading-relaxed" dangerouslySetInnerHTML={{ __html: question.content }} />
-                </div>
-
-                <div className="flex flex-wrap gap-2 mb-4">
-                    {question.tags?.map((tag: string) => (
-                        <span
-                            key={tag}
-                            className="bg-gradient-to-r from-purple-100 to-pink-100 text-purple-800 px-4 py-1.5 rounded-full text-sm font-medium hover:from-purple-200 hover:to-pink-200 transition-colors"
-                        >
-                            #{tag}
-                        </span>
-                    ))}
-                </div>
-
-                <div className="flex items-center justify-between pt-4 border-t border-gray-200">
-                    <p className="text-sm text-gray-600">
-                        Asked by <span className="font-semibold text-gray-800">{question.user}</span>
-                    </p>
-                    <p className="text-sm text-gray-500">{answers.length} {answers.length === 1 ? 'Answer' : 'Answers'}</p>
-                </div>
-            </div>
-
-            {/* Add Answer Section */}
-            <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
-                <h2 className="text-2xl font-bold text-gray-900 mb-4">Your Answer</h2>
-                <form onSubmit={handleSubmitAnswer}>
-                    <textarea
-                        value={newAnswer}
-                        onChange={(e) => setNewAnswer(e.target.value)}
-                        placeholder="Write your answer here..."
-                        className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none resize-none transition-all"
-                        rows={6}
-                        required
-                    />
-                    <div className="flex justify-end mt-4">
-                        <button
-                            type="submit"
-                            disabled={submittingAnswer || !newAnswer.trim()}
-                            className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl font-semibold hover:from-purple-700 hover:to-pink-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md hover:shadow-lg"
-                        >
-                            <Send size={18} />
-                            {submittingAnswer ? 'Posting...' : 'Post Answer'}
-                        </button>
-                    </div>
-                </form>
-            </div>
-
-            {/* Answers List */}
-            <div className="space-y-6">
-                {answers.length === 0 ? (
-                    <div className="bg-white rounded-2xl shadow-lg p-12 text-center">
-                        <MessageCircle size={48} className="mx-auto text-gray-400 mb-4" />
-                        <p className="text-gray-600 text-lg">No answers yet. Be the first to answer!</p>
-                    </div>
-                ) : (
-                    answers.map((answer) => (
-                        <div key={answer.id} className="bg-white rounded-2xl shadow-lg p-6 hover:shadow-xl transition-shadow">
-                            {/* Answer Content */}
-                            <div className="mb-4">
-                                <p className="text-gray-800 text-lg leading-relaxed" dangerouslySetInnerHTML={{ __html: answer.content }} />
-                            </div>
-
-                            {/* Answer Meta */}
-                            <div className="flex items-center justify-between py-3 border-t border-b border-gray-200 mb-4">
-                                <div className="flex items-center gap-4">
-                                    <div className="flex items-center gap-2">
-                                        <div className="w-8 h-8 rounded-full bg-gradient-to-r from-purple-500 to-pink-500 flex items-center justify-center text-white font-semibold text-sm">
-                                            {answer.user?.name?.charAt(0).toUpperCase() || 'A'}
-                                        </div>
-                                        <span className="text-sm font-medium text-gray-700">{answer.user?.name || 'Anonymous'}</span>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center gap-4">
-                                    <button className="flex items-center gap-1 text-gray-600 hover:text-purple-600 transition-colors">
-                                        <ThumbsUp size={18} />
-                                        <span className="text-sm font-medium">{answer.likeCount}</span>
-                                    </button>
-                                    <button
-                                        onClick={() => toggleComments(answer.id)}
-                                        className="flex items-center gap-1 text-gray-600 hover:text-purple-600 transition-colors"
-                                    >
-                                        <MessageCircle size={18} />
-                                        <span className="text-sm font-medium">{answer.commentCount}</span>
-                                        {expandedComments.has(answer.id) ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                                    </button>
-                                </div>
-                            </div>
-
-                            {/* Comments Section */}
-                            {expandedComments.has(answer.id) && (
-                                <div className="mt-4 pl-4 border-l-2 border-purple-200">
-                                    {/* Existing Comments */}
-                                    <div className="space-y-3 mb-4">
-                                        {answerComments[answer.id]?.map((comment) => (
-                                            <div key={comment.id} className="bg-gray-50 rounded-lg p-3">
-                                                <p className="text-gray-700 text-sm mb-2">{comment.content}</p>
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-xs text-gray-500 font-medium">{comment.user?.name || 'Anonymous'}</span>
-                                                    <button className="flex items-center gap-1 text-gray-500 hover:text-purple-600 transition-colors text-xs">
-                                                        <ThumbsUp size={14} />
-                                                        <span>{comment.likeCount}</span>
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-
-                                    {/* Add Comment */}
-                                    <div className="flex gap-2">
-                                        <input
-                                            type="text"
-                                            value={newComments[answer.id] || ''}
-                                            onChange={(e) => setNewComments(prev => ({ ...prev, [answer.id]: e.target.value }))}
-                                            placeholder="Add a comment..."
-                                            className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none text-sm"
-                                            onKeyPress={(e) => {
-                                                if (e.key === 'Enter' && !e.shiftKey) {
-                                                    e.preventDefault();
-                                                    handleSubmitComment(answer.id);
-                                                }
-                                            }}
-                                        />
-                                        <button
-                                            onClick={() => handleSubmitComment(answer.id)}
-                                            disabled={submittingComments.has(answer.id) || !newComments[answer.id]?.trim()}
-                                            className="px-4 py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-lg font-medium hover:from-purple-700 hover:to-pink-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-sm"
-                                        >
-                                            {submittingComments.has(answer.id) ? 'Posting...' : 'Comment'}
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    ))
-                )}
-            </div>
-        </div>
+      <Link
+        className="accent"
+        to="/login"
+        state={{ from: window.location.pathname }}
+      >
+        Log in to {name}
+      </Link>
     );
+  return (
+    <form
+      className="stack"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!content.trim() || busy) return;
+        wait(true);
+        fail("");
+        try {
+          await api.post("/api/v1/" + name + "s", {
+            userId: user.id,
+            content,
+            questionId,
+            answerId,
+            parentCommentId,
+          });
+          set("");
+          done();
+        } catch (e) {
+          fail(feedback(e));
+        } finally {
+          wait(false);
+        }
+      }}
+    >
+      <textarea
+        required
+        rows={questionId ? 4 : 2}
+        maxLength={questionId ? undefined : 255}
+        aria-label={name}
+        placeholder={questionId ? "Write an answer…" : "Write a comment…"}
+        value={content}
+        onChange={(e) => set(e.target.value)}
+      />
+      {error && <div role="alert">{error}</div>}
+      <button
+        className="av-primary self-end"
+        disabled={busy || !content.trim()}
+      >
+        {busy ? "Posting…" : "Post " + name}
+      </button>
+    </form>
+  );
+}
+function Comments({ answerId }: { answerId: number }) {
+  const [limit, more] = useState(30);
+  const list = useData<Answer[]>(
+    "comments/answer/" + answerId + "?size=" + limit,
+    [],
+  );
+  const [reply, set] = useState<number>();
+  function thread(parent?: number): React.ReactNode {
+    return list.data
+      .filter((c) =>
+        parent
+          ? c.parentCommentId === parent
+          : !list.data.some((p) => p.id === c.parentCommentId),
+      )
+      .map((c) => (
+        <div key={c.id} className="stack border-l-2 border-violet-200 pl-3">
+          <b>{c.user?.username}</b>
+          <p>{c.content}</p>
+          <button
+            className="accent self-start"
+            onClick={() => set(reply === c.id ? undefined : c.id)}
+          >
+            Reply
+          </button>
+          {reply === c.id && (
+            <Compose
+              answerId={answerId}
+              parentCommentId={c.id}
+              done={() => {
+                set(undefined);
+                list.refresh();
+                more(limit + 1);
+              }}
+            />
+          )}
+          {thread(c.id)}
+        </div>
+      ));
+  }
+  return (
+    <div className="stack">
+      {list.error && <div role="alert">{list.error}</div>}
+      {thread()}
+      {list.data.length >= limit && (
+        <button onClick={() => more(limit + 30)}>More comments</button>
+      )}
+      <Compose
+        answerId={answerId}
+        done={() => {
+          list.refresh();
+          more(limit + 1);
+        }}
+      />
+    </div>
+  );
+}
+export default function Discussion() {
+  const { user } = useApp(),
+    { id } = useParams();
+  const item = useData<Question | null>("questions/" + id, null);
+  const q = item.data;
+  const [limit, more] = useState(20),
+    [open, set] = useState<number>(),
+    [top, sort] = useState(true),
+    [error, fail] = useState("");
+  const answers = useData<Answer[]>(
+    "answers/question/" + id + "?size=" + limit,
+    [],
+  );
+  const related = useData<Question[]>("questions/all?size=30", []);
+  if (!q)
+    return item.error ? (
+      <button role="alert" onClick={item.refresh}>
+        {item.error} Retry
+      </button>
+    ) : (
+      <p>Loading discussion…</p>
+    );
+  const list = [...answers.data].sort(
+    (a, b) =>
+      Number(b.id === q.acceptedAnswerId) -
+        Number(a.id === q.acceptedAnswerId) ||
+      (top ? b.likeCount - a.likeCount : b.id - a.id),
+  );
+  return (
+    <main className={"columns " + (user ? "" : "wrap public")}>
+      <section className="stack min-w-0">
+        <Link className="accent" to="/">
+          ← Back to feed
+        </Link>
+        <div className="row">
+          <span className="avatar">{q.username?.[0]}</span>
+          {q.username}
+          <Save q={q} />
+        </div>
+        <h1>{q.title}</h1>
+        <Text>{q.content}</Text>
+        <div className="row flex-wrap">
+          {q.tags?.map((t) => (
+            <span key={t} className="chip">
+              {t}
+            </span>
+          ))}
+        </div>
+        <div className="row">
+          <Vote kind="questions" id={q.id} count={q.voteCount} />
+          <Share id={q.id} />
+        </div>
+        <Compose
+          questionId={q.id}
+          done={() => {
+            item.refresh();
+            answers.refresh();
+            more(Math.max(limit, q.answerCount + 1));
+          }}
+        />
+        <div className="row spread">
+          <h2>{q.answerCount} answers</h2>
+          <select
+            aria-label="Sort answers"
+            value={top ? "Top" : "Newest"}
+            onChange={(e) => sort(e.target.value === "Top")}
+          >
+            <option>Top</option>
+            <option>Newest</option>
+          </select>
+        </div>
+        {answers.error && (
+          <button role="alert" onClick={answers.refresh}>
+            {answers.error} Retry
+          </button>
+        )}
+        {error && <div role="alert">{error}</div>}
+        {list.map((a) => {
+          const accepted = a.id === q.acceptedAnswerId;
+          return (
+            <article className="panel stack" key={a.id}>
+              <div className="row spread">
+                <b>{a.user?.username}</b>
+                {accepted && (
+                  <strong className="text-emerald-700">✓ Accepted</strong>
+                )}
+              </div>
+              <Text>{a.content}</Text>
+              <div className="row flex-wrap">
+                <Vote kind="answers" id={a.id} count={a.likeCount} />
+                <button
+                  onClick={() => {
+                    set(open === a.id ? undefined : a.id);
+                    if (open === a.id) answers.refresh();
+                  }}
+                >
+                  {open === a.id
+                    ? "Hide comments"
+                    : a.commentCount + " comments"}
+                </button>
+                {user && q.authorId === user.id && (
+                  <button
+                    className="accent ml-auto"
+                    onClick={async () => {
+                      try {
+                        await api.put(
+                          "/api/v1/community/accept/" +
+                            q.id +
+                            "/" +
+                            a.id +
+                            "?enabled=" +
+                            !accepted,
+                        );
+                        fail("");
+                        item.refresh();
+                      } catch (e) {
+                        fail(feedback(e));
+                      }
+                    }}
+                  >
+                    {accepted ? "Undo acceptance" : "Accept answer"}
+                  </button>
+                )}
+              </div>
+              {open === a.id && <Comments answerId={a.id} />}
+            </article>
+          );
+        })}
+        {list.length < q.answerCount && (
+          <button onClick={() => more(limit + 20)}>Load more answers</button>
+        )}
+      </section>
+      <aside className="panel stack">
+        <h2>Related questions</h2>
+        {related.data
+          .filter(
+            (s) => s.id !== q.id && s.tags?.some((t) => q.tags?.includes(t)),
+          )
+          .slice(0, 5)
+          .map((s) => (
+            <Link key={s.id} to={"/question/" + s.id}>
+              {s.title}
+            </Link>
+          ))}
+        <Link className="accent" to="/tags">
+          Explore topics →
+        </Link>
+      </aside>
+    </main>
+  );
 }

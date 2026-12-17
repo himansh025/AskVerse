@@ -55,14 +55,11 @@ public class SpringSecurity {
                                 "/swagger-resources/**",
                                 "/webjars/**")
                         .permitAll()
+                        .requestMatchers("/api/v1/users/me").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/questions/**", "/api/v1/tags/**",
+                                "/api/v1/answers/**", "/api/v1/comments/**").permitAll()
                         .requestMatchers("/api/v1/users/signup",
-                                "/api/v1/users/signin",
-                                "/api/v1/users/profile/**",
-                                "/api/v1/users/{id}",
-                                "/api/v1/questions/**",
-                                "/api/v1/tags/**",
-                                "/api/v1/answers/**",
-                                "/api/v1/comments/**")
+                                "/api/v1/users/signin")
                         .permitAll()
                         .anyRequest().authenticated())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -72,7 +69,6 @@ public class SpringSecurity {
 
     @Bean
     public AuthenticationManager authenticationManager(AuthenticationConfiguration config) throws Exception {
-        System.out.println("fdc" + config);
         return config.getAuthenticationManager();
     }
 

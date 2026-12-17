@@ -93,6 +93,9 @@ public class QuestionService {
         return QuestionResponseDto.builder()
                 .id(q.getId())
                 .answerCount(q.getAnswerCount())
+                .acceptedAnswerId(q.getAcceptedAnswerId())
+                .authorId(q.getUser() == null ? null : q.getUser().getId())
+                .voteCount(q.getVoters().size())
                 .title(q.getTitle())
                 .content(q.getContent())
                 .username(
